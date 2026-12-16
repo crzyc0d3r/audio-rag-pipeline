@@ -1,4 +1,4 @@
-# Audio RAG Pipeline
+# Audio retrieval and question answering
 
 Chat with audio files. Upload a recording (a meeting, an interview, a podcast), and this app transcribes it with speaker labels, indexes it in a vector database, and answers your questions about it — citing who said what, and when.
 
@@ -15,41 +15,22 @@ The rest of the pipeline:
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    subgraph Ingest
-        A[Audio file upload] --> B[Speechmatics batch API<br/>speaker diarization]
-        B --> C[Speaker turns<br/>who / when / what]
-        C --> D[Chunker<br/>packs turns, keeps timestamps]
-        D --> E[voyage-context-3<br/>contextualized chunk embeddings]
-        E --> F[(MongoDB Atlas<br/>Vector Search index)]
-    end
-    subgraph Query
-        G[User question] --> H[voyage-context-3<br/>query embedding]
-        H --> I[$vectorSearch<br/>top-k chunks]
-        F --> I
-        I --> J[Prompt builder<br/>excerpts + timestamps]
-        J --> K[DeepSeek V3.2<br/>via OpenRouter]
-        K --> L[Answer with<br/>speaker/time citations]
-    end
-    M[Streamlit app] --> A
-    M --> G
-```
+![Audio retrieval and question answering workflow from Streamlit app to Answer with](docs/architecture.svg)
 
 ## Code map
 
 | File | Responsibility |
 |---|---|
-| `app.py` | Streamlit UI: upload → ingest in the sidebar, chat in the main pane, retrieved-context inspector. |
-| `cli.py` | Same pipeline headless: `ingest <audio>` and `ask "<question>"` commands. |
-| `audio_rag/config.py` | All settings from environment variables (`Settings` dataclass); loads `.env`. |
-| `audio_rag/transcribe.py` | Speechmatics batch job submission + `parse_json_v2()` normalizing word-level output into speaker turns. |
-| `audio_rag/chunking.py` | Packs speaker turns into ~1200-char chunks; splits oversized turns on sentence boundaries; keeps speaker/timestamp metadata. |
-| `audio_rag/embeddings.py` | `VoyageEmbedder`: contextualized document-chunk embeddings + query embeddings (`voyage-context-3`). |
-| `audio_rag/vector_store.py` | `AtlasVectorStore`: creates the `vectorSearch` index programmatically, upserts chunk docs, runs `$vectorSearch`. |
-| `audio_rag/generate.py` | Prompt construction (excerpts with `mm:ss` ranges) + `OpenRouterLLM` chat call. |
-| `audio_rag/pipeline.py` | `AudioRAGPipeline` orchestrator with injected components; `build_default_pipeline()` wires the real services. |
-| `tests/test_smoke.py` | Offline end-to-end test using in-memory fakes — no API keys or network needed. |
+| [`app.py`](app.py) | Streamlit UI: upload → ingest in the sidebar, chat in the main pane, retrieved-context inspector. |
+| [`cli.py`](cli.py) | Same pipeline headless: `ingest <audio>` and `ask "<question>"` commands. |
+| [`audio_rag/config.py`](audio_rag/config.py) | All settings from environment variables (`Settings` dataclass); loads `.env`. |
+| [`audio_rag/transcribe.py`](audio_rag/transcribe.py) | Speechmatics batch job submission + `parse_json_v2()` normalizing word-level output into speaker turns. |
+| [`audio_rag/chunking.py`](audio_rag/chunking.py) | Packs speaker turns into ~1200-char chunks; splits oversized turns on sentence boundaries; keeps speaker/timestamp metadata. |
+| [`audio_rag/embeddings.py`](audio_rag/embeddings.py) | `VoyageEmbedder`: contextualized document-chunk embeddings + query embeddings (`voyage-context-3`). |
+| [`audio_rag/vector_store.py`](audio_rag/vector_store.py) | `AtlasVectorStore`: creates the `vectorSearch` index programmatically, upserts chunk docs, runs `$vectorSearch`. |
+| [`audio_rag/generate.py`](audio_rag/generate.py) | Prompt construction (excerpts with `mm:ss` ranges) + `OpenRouterLLM` chat call. |
+| [`audio_rag/pipeline.py`](audio_rag/pipeline.py) | `AudioRAGPipeline` orchestrator with injected components; `build_default_pipeline()` wires the real services. |
+| [`tests/test_smoke.py`](tests/test_smoke.py) | Offline end-to-end test using in-memory fakes — no API keys or network needed. |
 
 How the pieces fit: both UIs (`app.py`, `cli.py`) only talk to `AudioRAGPipeline.ingest()` and `.ask()`. The pipeline depends on small protocols (`Embedder`, `VectorStore`, `LLM`, `Transcriber`), so every service is swappable — the smoke tests swap all four for fakes.
 
